@@ -1,0 +1,9 @@
+<menu>
+    <Services>
+        <AIDetection VisibleName="AI Detection" cssClass="fa fa-microchip fa-fw">
+            <Settings order="10" url="/ui/aidetection"/>
+            <Models order="20" url="/ui/aidetection/models"/>
+            <Results order="30" url="/ui/aidetection/results"/>
+        </AIDetection>
+    </Services>
+</menu>

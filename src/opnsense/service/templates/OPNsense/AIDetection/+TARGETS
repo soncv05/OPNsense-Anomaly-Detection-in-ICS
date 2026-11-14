@@ -1,0 +1,2 @@
+aidetection.conf:/usr/local/etc/aidetection/aidetection.conf
+rc.conf.d:/etc/rc.conf.d/aidetection

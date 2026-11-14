@@ -1,0 +1,9 @@
+<acl>
+    <page-services-aidetection>
+        <name>Services: AI Detection</name>
+        <patterns>
+            <pattern>ui/aidetection/*</pattern>
+            <pattern>api/aidetection/*</pattern>
+        </patterns>
+    </page-services-aidetection>
+</acl>

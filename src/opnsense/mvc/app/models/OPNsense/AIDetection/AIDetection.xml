@@ -1,0 +1,54 @@
+<model>
+    <mount>//OPNsense/AIDetection</mount>
+    <version>1.0.0</version>
+    <description>AI based Modbus/TCP anomaly detection</description>
+    <items>
+        <general>
+            <enabled type="BooleanField">
+                <Default>0</Default>
+                <Required>Y</Required>
+            </enabled>
+            <model type="JsonKeyValueStoreField">
+                <ConfigdPopulateAct>aidetection list models</ConfigdPopulateAct>
+                <ValidationMessage>Select a valid model from the model directory.</ValidationMessage>
+                <Constraints>
+                    <check001>
+                        <ValidationMessage>A model is required when AI Detection is enabled.</ValidationMessage>
+                        <type>SetIfConstraint</type>
+                        <field>enabled</field>
+                        <check>1</check>
+                    </check001>
+                </Constraints>
+            </model>
+            <interface type="InterfaceField">
+                <filters>
+                    <enable>/^(?!0).*$/</enable>
+                    <type>/(?s)^((?!group).)*$/</type>
+                </filters>
+                <Constraints>
+                    <check001>
+                        <ValidationMessage>An interface is required when AI Detection is enabled.</ValidationMessage>
+                        <type>SetIfConstraint</type>
+                        <field>enabled</field>
+                        <check>1</check>
+                    </check001>
+                </Constraints>
+            </interface>
+            <port type="PortField">
+                <Default>502</Default>
+                <Required>Y</Required>
+            </port>
+            <log_normal type="BooleanField">
+                <Default>0</Default>
+                <Required>Y</Required>
+            </log_normal>
+            <retention type="IntegerField">
+                <Default>200000</Default>
+                <MinimumValue>1000</MinimumValue>
+                <MaximumValue>10000000</MaximumValue>
+                <Required>Y</Required>
+                <ValidationMessage>Retention must be between 1000 and 10000000 rows.</ValidationMessage>
+            </retention>
+        </general>
+    </items>
+</model>

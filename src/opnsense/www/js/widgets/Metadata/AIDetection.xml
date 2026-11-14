@@ -1,0 +1,22 @@
+<metadata>
+    <aidetection>
+        <filename>AIDetection.js</filename>
+        <link>/ui/aidetection/results</link>
+        <endpoints>
+            <endpoint>/api/aidetection/results/stats</endpoint>
+            <endpoint>/api/aidetection/results/stream</endpoint>
+        </endpoints>
+        <translations>
+            <title>AI Detection</title>
+            <state>State</state>
+            <model>Model</model>
+            <packets>Packets classified</packets>
+            <anomalies>Anomalies</anomalies>
+            <error>Error</error>
+            <time>Time</time>
+            <source>Source</source>
+            <label>Class</label>
+            <noanomalies>No anomalies detected.</noanomalies>
+        </translations>
+    </aidetection>
+</metadata>

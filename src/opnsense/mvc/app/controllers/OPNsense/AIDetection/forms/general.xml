@@ -1,0 +1,40 @@
+<form>
+    <field>
+        <id>aidetection.general.enabled</id>
+        <label>Enabled</label>
+        <type>checkbox</type>
+        <help>Start classifying Modbus/TCP packets with the selected model.</help>
+    </field>
+    <field>
+        <id>aidetection.general.model</id>
+        <label>Model</label>
+        <type>dropdown</type>
+        <help>Only VALID models from /var/db/aidetection/models can be selected.</help>
+    </field>
+    <field>
+        <id>aidetection.general.interface</id>
+        <label>Interface</label>
+        <type>dropdown</type>
+        <help>Interface on which Modbus/TCP traffic is captured live.</help>
+    </field>
+    <field>
+        <id>aidetection.general.port</id>
+        <label>Modbus/TCP port</label>
+        <type>text</type>
+        <help>TCP port used by the Modbus/TCP devices (502 by default).</help>
+    </field>
+    <field>
+        <id>aidetection.general.log_normal</id>
+        <label>Store normal packets</label>
+        <type>checkbox</type>
+        <help>Also store packets classified as normal. Counters always include every packet.</help>
+        <advanced>true</advanced>
+    </field>
+    <field>
+        <id>aidetection.general.retention</id>
+        <label>Retention (rows)</label>
+        <type>text</type>
+        <help>Maximum number of stored packet results, older rows are removed first.</help>
+        <advanced>true</advanced>
+    </field>
+</form>
