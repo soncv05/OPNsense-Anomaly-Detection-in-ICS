@@ -46,6 +46,76 @@
             });
         }
 
+        function esc(value) {
+            return $('<div/>').text(value === null || value === undefined ? '' : String(value)).html();
+        }
+
+        function showModel(id) {
+            ajaxGet('/api/aidetection/models/get/' + encodeURIComponent(id), {}, function (m) {
+                if (!m || m.status === 'failed') {
+                    return;
+                }
+                const rows = [
+                    ["{{ lang._('ID') }}", m.id],
+                    ["{{ lang._('Name') }}", m.name],
+                    ["{{ lang._('Version') }}", m.version],
+                    ["{{ lang._('Format') }}", m.format],
+                    ["{{ lang._('Task') }}", m.task],
+                    ["{{ lang._('Approach') }}", m.approach],
+                    ["{{ lang._('Byte range') }}", JSON.stringify(m.byte_range)],
+                    ["{{ lang._('Image shape') }}", JSON.stringify(m.shape)],
+                    ["{{ lang._('Classes') }}", (m.classes || []).join(', ')],
+                    ["{{ lang._('Normal class') }}", (m.classes || [])[m.normal_class]],
+                    ["{{ lang._('Layers') }}", (m.layers || []).map(l => l.op).join(' → ')],
+                    ["{{ lang._('SHA256') }}", m.sha256],
+                    ["{{ lang._('Size (bytes)') }}", m.size],
+                    ["{{ lang._('Created') }}", m.created],
+                    ["{{ lang._('Status') }}", m.status],
+                ];
+                (m.errors || []).forEach(e => rows.push(["{{ lang._('Error') }}", e]));
+                Object.entries(m.metrics || {}).forEach(([k, v]) => rows.push([k, typeof v === 'number' ? v.toFixed(4) : v]));
+                const html = '<table class="table table-condensed table-striped">' +
+                    rows.map(r => '<tr><td style="width:30%"><strong>' + esc(r[0]) + '</strong></td><td style="word-break:break-all">' + esc(r[1]) + '</td></tr>').join('') +
+                    '</table>';
+                BootstrapDialog.show({
+                    type: m.status === 'VALID' ? BootstrapDialog.TYPE_INFO : BootstrapDialog.TYPE_WARNING,
+                    title: esc(m.name),
+                    message: html,
+                    size: BootstrapDialog.SIZE_WIDE,
+                    buttons: [{label: "{{ lang._('Close') }}", action: function (dlg) { dlg.close(); }}]
+                });
+            });
+        }
+
+        $('#grid-models').UIBootgrid({
+            search: '/api/aidetection/models/search',
+            options: {
+                selection: false,
+                multiSelect: false,
+                formatters: {
+                    status: function (column, row) {
+                        const cls = row.status === 'VALID' ? 'success' : 'danger';
+                        let html = '<span class="label label-' + cls + '">' + esc(row.status) + '</span>';
+                        if (row.errors) {
+                            html += ' <small class="text-danger">' + esc(row.errors) + '</small>';
+                        }
+                        return html;
+                    },
+                    accuracy: function (column, row) {
+                        return row.accuracy === null ? '' : esc(row.accuracy) + ' %';
+                    },
+                    info: function (column, row) {
+                        return '<button type="button" class="btn btn-xs btn-default command-model-info" data-row-id="' + esc(row.id) +
+                            '" title="{{ lang._('Details') }}"><span class="fa fa-info-circle fa-fw"></span></button>';
+                    }
+                }
+            }
+        }).on('loaded.rs.jquery.bootgrid', function () {
+            $('.command-model-info').off('click').on('click', function () {
+                showModel($(this).data('row-id'));
+            });
+        });
+
         mapDataToFormUI({'frm_general': '/api/aidetection/settings/get'}).done(function () {
             formatTokenizersUI();
             $('.selectpicker').selectpicker('refresh');
@@ -70,6 +140,26 @@
     <div class="alert alert-warning" id="missing_model" style="display:none; margin: 10px">
         {{ lang._('The configured model is missing or invalid:') }} <strong id="missing_model_name"></strong>.
         {{ lang._('The detection daemon will not start until a valid model is selected.') }}
+    </div>
+    <div class="col-md-12">
+        <h3>{{ lang._('Models') }}</h3>
+        <p class="text-muted">{{ lang._('Models are read from /var/db/aidetection/models (one .npz weights file and one .json manifest per model). INVALID models are listed with the reason and cannot be selected.') }}</p>
+        <table id="grid-models" class="table table-condensed table-hover table-striped table-responsive">
+            <thead>
+            <tr>
+                <th data-column-id="id" data-type="string" data-identifier="true">{{ lang._('ID') }}</th>
+                <th data-column-id="name" data-type="string">{{ lang._('Name') }}</th>
+                <th data-column-id="version" data-type="string" data-width="6em">{{ lang._('Version') }}</th>
+                <th data-column-id="task" data-type="string" data-width="7em">{{ lang._('Task') }}</th>
+                <th data-column-id="approach" data-type="string" data-width="6em">{{ lang._('Approach') }}</th>
+                <th data-column-id="classes" data-type="numeric" data-width="6em">{{ lang._('Classes') }}</th>
+                <th data-column-id="accuracy" data-formatter="accuracy" data-width="8em">{{ lang._('Test accuracy') }}</th>
+                <th data-column-id="status" data-formatter="status">{{ lang._('Status') }}</th>
+                <th data-column-id="info" data-formatter="info" data-sortable="false" data-width="5em">{{ lang._('Details') }}</th>
+            </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
     </div>
     {{ partial("layout_partials/base_form", ['fields': generalForm, 'id': 'frm_general']) }}
     <div class="col-md-12">

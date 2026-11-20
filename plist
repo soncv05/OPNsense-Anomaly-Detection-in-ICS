@@ -173,7 +173,6 @@
 /usr/local/opnsense/mvc/app/controllers/OPNsense/AIDetection/Api/ServiceController.php
 /usr/local/opnsense/mvc/app/controllers/OPNsense/AIDetection/Api/SettingsController.php
 /usr/local/opnsense/mvc/app/controllers/OPNsense/AIDetection/IndexController.php
-/usr/local/opnsense/mvc/app/controllers/OPNsense/AIDetection/ModelsController.php
 /usr/local/opnsense/mvc/app/controllers/OPNsense/AIDetection/ResultsController.php
 /usr/local/opnsense/mvc/app/controllers/OPNsense/AIDetection/forms/general.xml
 /usr/local/opnsense/mvc/app/controllers/OPNsense/Auth/Api/GroupController.php
@@ -987,7 +986,6 @@
 /usr/local/opnsense/mvc/app/models/OPNsense/Wireguard/Server.php
 /usr/local/opnsense/mvc/app/models/OPNsense/Wireguard/Server.xml
 /usr/local/opnsense/mvc/app/views/OPNsense/AIDetection/index.volt
-/usr/local/opnsense/mvc/app/views/OPNsense/AIDetection/models.volt
 /usr/local/opnsense/mvc/app/views/OPNsense/AIDetection/results.volt
 /usr/local/opnsense/mvc/app/views/OPNsense/Auth/group.volt
 /usr/local/opnsense/mvc/app/views/OPNsense/Auth/priv.volt
