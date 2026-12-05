@@ -10,8 +10,8 @@
             <title>AI Detection</title>
             <state>State</state>
             <model>Model</model>
-            <packets>Packets classified</packets>
-            <anomalies>Anomalies</anomalies>
+            <flows>Flows classified</flows>
+            <anomalies>Anomalous flows</anomalies>
             <error>Error</error>
             <time>Time</time>
             <source>Source</source>

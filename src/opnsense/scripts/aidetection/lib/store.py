@@ -1,9 +1,11 @@
 import collections
+import os
 import sqlite3
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+# version 2: one row per classified flow (icsflow/1); a version 1 database (Modbus packets) is kept aside
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
   id INTEGER PRIMARY KEY,
@@ -11,7 +13,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   model_id TEXT NOT NULL, model_version TEXT, model_sha256 TEXT,
   interface TEXT NOT NULL,
   state TEXT NOT NULL, error TEXT,
-  packets INTEGER NOT NULL DEFAULT 0, anomalies INTEGER NOT NULL DEFAULT 0
+  packets INTEGER NOT NULL DEFAULT 0, flows INTEGER NOT NULL DEFAULT 0, anomalies INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS class_counts (
   session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -21,24 +23,26 @@ CREATE TABLE IF NOT EXISTS class_counts (
 CREATE TABLE IF NOT EXISTS detections (
   id INTEGER PRIMARY KEY,
   session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-  ts REAL NOT NULL,
-  src_ip TEXT, src_port INTEGER, dst_ip TEXT, dst_port INTEGER,
-  trans_id INTEGER, unit_id INTEGER, func_code INTEGER,
+  ts REAL NOT NULL, ts_end REAL NOT NULL,
+  src TEXT NOT NULL, dst TEXT NOT NULL, protocol TEXT NOT NULL,
+  src_ips TEXT, dst_ips TEXT, src_macs TEXT, dst_macs TEXT,
+  packets INTEGER NOT NULL, bytes INTEGER NOT NULL,
   label_id INTEGER NOT NULL, label TEXT NOT NULL, score REAL NOT NULL,
-  is_anomaly INTEGER NOT NULL, raw_hex TEXT
+  is_anomaly INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_det_session_ts ON detections(session_id, ts);
 CREATE INDEX IF NOT EXISTS idx_det_anomaly ON detections(session_id, is_anomaly, label_id);
 """
-DETECTION_COLUMNS = ('id', 'session_id', 'ts', 'src_ip', 'src_port', 'dst_ip', 'dst_port', 'trans_id', 'unit_id',
-                     'func_code', 'label_id', 'label', 'score', 'is_anomaly', 'raw_hex')
-SEARCH_COLUMNS = ('src_ip', 'dst_ip', 'label')
+DETECTION_COLUMNS = ('id', 'session_id', 'ts', 'ts_end', 'src', 'dst', 'protocol', 'src_ips', 'dst_ips', 'src_macs',
+                     'dst_macs', 'packets', 'bytes', 'label_id', 'label', 'score', 'is_anomaly')
+SEARCH_COLUMNS = ('src', 'dst', 'src_ips', 'dst_ips', 'src_macs', 'dst_macs', 'protocol', 'label')
 
 
 class ResultStore:
     def __init__(self, db_path, readonly=False):
         self.db_path = Path(db_path)
         self.readonly = readonly
+        self.backup_path = None
         self._conn = None
 
     def connect(self):
@@ -48,21 +52,37 @@ class ResultStore:
             if not self.db_path.is_file():
                 return None
             conn = sqlite3.connect(str(self.db_path), timeout=10)
-            if conn.execute('PRAGMA user_version').fetchone()[0] < SCHEMA_VERSION:
+            if conn.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
                 conn.close()
                 return None
         else:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
             conn = sqlite3.connect(str(self.db_path), timeout=10)
+            version = conn.execute('PRAGMA user_version').fetchone()[0]
+            if 0 < version < SCHEMA_VERSION:
+                conn.close()
+                self.backup_path = self._set_aside(version)
+                conn = sqlite3.connect(str(self.db_path), timeout=10)
+                version = 0
             conn.execute('PRAGMA journal_mode = WAL')
             conn.execute('PRAGMA synchronous = NORMAL')
-            if conn.execute('PRAGMA user_version').fetchone()[0] < SCHEMA_VERSION:
+            if version < SCHEMA_VERSION:
                 conn.executescript(SCHEMA)
                 conn.execute('PRAGMA user_version = %d' % SCHEMA_VERSION)
         conn.row_factory = sqlite3.Row
         conn.execute('PRAGMA foreign_keys = ON')
         self._conn = conn
         return conn
+
+    def _set_aside(self, version):
+        """Results of an older schema cannot be migrated (packets vs flows): rename the file, never drop it."""
+        backup = self.db_path.with_name('%s.v%d-%d' % (self.db_path.name, version, int(time.time())))
+        os.replace(self.db_path, backup)
+        for suffix in ('-wal', '-shm'):
+            side = self.db_path.with_name(self.db_path.name + suffix)
+            if side.exists():
+                os.replace(side, backup.with_name(backup.name + suffix))
+        return backup
 
     def close(self):
         if self._conn is not None:
@@ -90,28 +110,31 @@ class ResultStore:
         with conn:
             conn.execute('UPDATE sessions SET state = ? WHERE id = ?', (state, session_id))
 
-    def add(self, session_id, detections, log_normal=False):
+    def add(self, session_id, detections, log_normal=False, packets=0):
+        """Count every classified flow; store the anomalous ones (and normal ones with log_normal)."""
         conn = self.connect()
         rows, counts, anomalies = [], collections.Counter(), 0
         for d in detections:
             counts[(d.label_id, d.label)] += 1
             anomalies += int(d.is_anomaly)
             if d.is_anomaly or log_normal:
-                r = d.record
-                rows.append((session_id, r.ts, r.src_ip, r.src_port, r.dst_ip, r.dst_port, r.trans_id, r.unit_id,
-                             r.func_code, d.label_id, d.label, d.score, int(d.is_anomaly), r.bytes30.hex()))
+                f = d.record
+                rows.append((session_id, f.start, f.end, f.src, f.dst, f.protocol, f.src_ips, f.dst_ips,
+                             f.src_macs, f.dst_macs, f.packets, f.bytes, d.label_id, d.label, d.score,
+                             int(d.is_anomaly)))
         with conn:
             conn.executemany(
-                'INSERT INTO detections (session_id, ts, src_ip, src_port, dst_ip, dst_port, trans_id, unit_id, '
-                'func_code, label_id, label, score, is_anomaly, raw_hex) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', rows
+                'INSERT INTO detections (session_id, ts, ts_end, src, dst, protocol, src_ips, dst_ips, src_macs, '
+                'dst_macs, packets, bytes, label_id, label, score, is_anomaly) '
+                'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', rows
             )
             conn.executemany(
                 'INSERT INTO class_counts (session_id, label_id, label, count) VALUES (?, ?, ?, ?) '
                 'ON CONFLICT (session_id, label_id) DO UPDATE SET count = count + excluded.count',
                 [(session_id, lid, label, n) for (lid, label), n in counts.items()]
             )
-            conn.execute('UPDATE sessions SET packets = packets + ?, anomalies = anomalies + ? WHERE id = ?',
-                         (len(detections), anomalies, session_id))
+            conn.execute('UPDATE sessions SET packets = packets + ?, flows = flows + ?, anomalies = anomalies + ? '
+                         'WHERE id = ?', (int(packets), len(detections), anomalies, session_id))
         return len(rows)
 
     def end_session(self, session_id, state, error=None):
@@ -152,8 +175,10 @@ class ResultStore:
             where.append('is_anomaly = ?')
             params.append(1 if filters['anomaly'] else 0)
         for word in str(filters.get('phrase') or '').split():
-            where.append('(' + ' OR '.join('%s LIKE ?' % c for c in SEARCH_COLUMNS) + ')')
-            params.extend(['%' + word.replace('%', '').replace('_', '') + '%'] * len(SEARCH_COLUMNS))
+            # literal match: labels such as PORT_SCAN contain the LIKE wildcard "_"
+            where.append('(' + ' OR '.join("%s LIKE ? ESCAPE '\\'" % c for c in SEARCH_COLUMNS) + ')')
+            literal = word.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+            params.extend(['%' + literal + '%'] * len(SEARCH_COLUMNS))
         clause = (' WHERE ' + ' AND '.join(where)) if where else ''
         sort = sort if sort in DETECTION_COLUMNS else 'id'
         order = 'ASC' if str(order).lower() == 'asc' else 'DESC'
@@ -178,7 +203,8 @@ class ResultStore:
 
     def stats(self, session_id=None, recent=5):
         conn = self.connect()
-        empty = {'session': None, 'packets': 0, 'anomalies': 0, 'per_class': [], 'anomaly_classes': [], 'recent': []}
+        empty = {'session': None, 'packets': 0, 'flows': 0, 'anomalies': 0, 'per_class': [], 'anomaly_classes': [],
+                 'recent': []}
         if conn is None:
             return empty
         if session_id is None:
@@ -194,7 +220,7 @@ class ResultStore:
         recent_rows = [self._row(r) for r in conn.execute(
             'SELECT %s FROM detections WHERE session_id = ? AND is_anomaly = 1 ORDER BY id DESC LIMIT ?'
             % ', '.join(DETECTION_COLUMNS), (session_id, int(recent)))]
-        return {'session': dict(row), 'packets': row['packets'], 'anomalies': row['anomalies'],
+        return {'session': dict(row), 'packets': row['packets'], 'flows': row['flows'], 'anomalies': row['anomalies'],
                 'per_class': per_class, 'anomaly_classes': anomaly_classes, 'recent': recent_rows}
 
     def max_id(self):

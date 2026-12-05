@@ -14,7 +14,7 @@ class ResultsController extends ApiControllerBase
     }
 
     /**
-     * paged table of anomalous packets only, paging/sorting/filtering is done in SQLite (query_results.py)
+     * paged table of anomalous flows only, paging/sorting/filtering is done in SQLite (query_results.py)
      */
     public function searchAction()
     {
@@ -47,7 +47,7 @@ class ResultsController extends ApiControllerBase
         $session = (string)$this->request->get('session', null, '');
         return $this->decode(
             (new Backend())->configdpRun('aidetection query stats', [$session]),
-            ['packets' => 0, 'anomalies' => 0, 'per_class' => [], 'recent' => []]
+            ['packets' => 0, 'flows' => 0, 'anomalies' => 0, 'per_class' => [], 'recent' => []]
         );
     }
 

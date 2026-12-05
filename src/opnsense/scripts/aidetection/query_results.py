@@ -1,7 +1,7 @@
 #!/usr/local/bin/python3
 
 """
-    paged search over classified packets
+    paged search over classified flows
     --session: session id, "all" for every session, empty for the latest session
 """
 

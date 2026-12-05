@@ -1,7 +1,7 @@
 <model>
     <mount>//OPNsense/AIDetection</mount>
-    <version>1.0.0</version>
-    <description>AI based Modbus/TCP anomaly detection</description>
+    <version>2.0.0</version>
+    <description>AI based ICS network anomaly detection (flow models in ONNX format)</description>
     <items>
         <general>
             <enabled type="BooleanField">
@@ -34,10 +34,15 @@
                     </check001>
                 </Constraints>
             </interface>
-            <port type="PortField">
-                <Default>502</Default>
-                <Required>Y</Required>
-            </port>
+            <capture_filter type="TextField">
+                <Mask>/^[A-Za-z0-9 .:\/()!&amp;|=&lt;&gt;\[\]_-]{0,512}$/</Mask>
+                <ValidationMessage>Use a tcpdump (BPF) expression made of letters, digits, spaces and . : / ( ) ! &amp; | = &lt; &gt; [ ] _ - (at most 512 characters).</ValidationMessage>
+            </capture_filter>
+            <flow_interval type="IntegerField">
+                <MinimumValue>1</MinimumValue>
+                <MaximumValue>60000</MaximumValue>
+                <ValidationMessage>The flow window must be between 1 and 60000 ms, or empty to use the window of the model.</ValidationMessage>
+            </flow_interval>
             <log_normal type="BooleanField">
                 <Default>0</Default>
                 <Required>Y</Required>

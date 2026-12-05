@@ -22,7 +22,9 @@
             $('#session_state').attr('class', 'label label-' + (STATE_CLASS[state] || 'default')).text(STATE_TEXT[state] || state);
             $('#session_model').text(data.model_id || '-');
             $('#session_interface').text(data.interface || '-');
+            $('#session_flow_interval').text(data.flow_interval ? +(data.flow_interval * 1000).toFixed(3) + ' ms' : '-');
             $('#session_packets').text(data.packets || 0);
+            $('#session_flows').text(data.flows || 0);
             $('#session_anomalies').text(data.anomalies || 0);
             $('#session_started').text(formatTime(data.started_at) || '-');
             if (data.error) {
@@ -55,18 +57,23 @@
                 if (!m || m.status === 'failed') {
                     return;
                 }
+                const score = m.score || {};
+                const training = m.training || {};
+                const threshold = (score.threshold === null || score.threshold === undefined) ? '' :
+                    ', ' + "{{ lang._('threshold') }} " + Number(score.threshold).toPrecision(6);
                 const rows = [
                     ["{{ lang._('ID') }}", m.id],
                     ["{{ lang._('Name') }}", m.name],
                     ["{{ lang._('Version') }}", m.version],
-                    ["{{ lang._('Format') }}", m.format],
+                    ["{{ lang._('Format') }}", m.format + ' (' + m.file + ')'],
                     ["{{ lang._('Task') }}", m.task],
                     ["{{ lang._('Approach') }}", m.approach],
-                    ["{{ lang._('Byte range') }}", JSON.stringify(m.byte_range)],
-                    ["{{ lang._('Image shape') }}", JSON.stringify(m.shape)],
+                    ["{{ lang._('Algorithm') }}", m.algorithm],
+                    ["{{ lang._('Features') }}", m.features + ' (' + m.feature_spec + '), ' + "{{ lang._('flow window') }} " + m.flow_interval + ' s'],
+                    ["{{ lang._('Score') }}", (score.kind || '') + threshold],
                     ["{{ lang._('Classes') }}", (m.classes || []).join(', ')],
                     ["{{ lang._('Normal class') }}", (m.classes || [])[m.normal_class]],
-                    ["{{ lang._('Layers') }}", (m.layers || []).map(l => l.op).join(' → ')],
+                    ["{{ lang._('Training data') }}", (training.datasets || []).join(', ') + (training.notebook ? ' (' + training.notebook + ')' : '')],
                     ["{{ lang._('SHA256') }}", m.sha256],
                     ["{{ lang._('Size (bytes)') }}", m.size],
                     ["{{ lang._('Created') }}", m.created],
@@ -101,8 +108,8 @@
                         }
                         return html;
                     },
-                    accuracy: function (column, row) {
-                        return row.accuracy === null ? '' : esc(row.accuracy) + ' %';
+                    percent: function (column, row) {
+                        return row[column.id] === null ? '' : esc(row[column.id]) + ' %';
                     },
                     info: function (column, row) {
                         return '<button type="button" class="btn btn-xs btn-default command-model-info" data-row-id="' + esc(row.id) +
@@ -143,7 +150,7 @@
     </div>
     <div class="col-md-12">
         <h3>{{ lang._('Models') }}</h3>
-        <p class="text-muted">{{ lang._('Models are read from /var/db/aidetection/models (one .npz weights file and one .json manifest per model). INVALID models are listed with the reason and cannot be selected.') }}</p>
+        <p class="text-muted">{{ lang._('Models are read from /var/db/aidetection/models: one ONNX file and one JSON manifest per model, exported by ics-ai/src/export_onnx.py. Each ONNX file holds the whole decision function (feature scaling, model, threshold) and runs without onnxruntime. INVALID models are listed with the reason and cannot be selected. Test F1 and FPR are measured on the held-out test split.') }}</p>
         <table id="grid-models" class="table table-condensed table-hover table-striped table-responsive">
             <thead>
             <tr>
@@ -151,9 +158,11 @@
                 <th data-column-id="name" data-type="string">{{ lang._('Name') }}</th>
                 <th data-column-id="version" data-type="string" data-width="6em">{{ lang._('Version') }}</th>
                 <th data-column-id="task" data-type="string" data-width="7em">{{ lang._('Task') }}</th>
-                <th data-column-id="approach" data-type="string" data-width="6em">{{ lang._('Approach') }}</th>
+                <th data-column-id="approach" data-type="string" data-width="7em">{{ lang._('Approach') }}</th>
+                <th data-column-id="algorithm" data-type="string" data-width="9em" data-visible="false">{{ lang._('Algorithm') }}</th>
                 <th data-column-id="classes" data-type="numeric" data-width="6em">{{ lang._('Classes') }}</th>
-                <th data-column-id="accuracy" data-formatter="accuracy" data-width="8em">{{ lang._('Test accuracy') }}</th>
+                <th data-column-id="f1" data-formatter="percent" data-type="numeric" data-width="7em">{{ lang._('Test F1') }}</th>
+                <th data-column-id="fpr" data-formatter="percent" data-type="numeric" data-width="7em">{{ lang._('Test FPR') }}</th>
                 <th data-column-id="status" data-formatter="status">{{ lang._('Status') }}</th>
                 <th data-column-id="info" data-formatter="info" data-sortable="false" data-width="5em">{{ lang._('Details') }}</th>
             </tr>
@@ -168,9 +177,11 @@
             <tr><td style="width: 22%">{{ lang._('State') }}</td><td><span id="session_state" class="label label-default">-</span></td></tr>
             <tr><td>{{ lang._('Model') }}</td><td id="session_model">-</td></tr>
             <tr><td>{{ lang._('Interface') }}</td><td id="session_interface">-</td></tr>
+            <tr><td>{{ lang._('Flow window') }}</td><td id="session_flow_interval">-</td></tr>
             <tr><td>{{ lang._('Started') }}</td><td id="session_started">-</td></tr>
-            <tr><td>{{ lang._('Packets classified') }}</td><td id="session_packets">0</td></tr>
-            <tr><td>{{ lang._('Anomalies') }}</td><td id="session_anomalies">0</td></tr>
+            <tr><td>{{ lang._('Packets captured') }}</td><td id="session_packets">0</td></tr>
+            <tr><td>{{ lang._('Flows classified') }}</td><td id="session_flows">0</td></tr>
+            <tr><td>{{ lang._('Anomalous flows') }}</td><td id="session_anomalies">0</td></tr>
             <tr style="display:none"><td>{{ lang._('Last error') }}</td><td class="text-danger" id="session_error"></td></tr>
         </table>
     </div>

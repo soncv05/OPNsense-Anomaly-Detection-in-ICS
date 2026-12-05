@@ -1,13 +1,11 @@
 from dataclasses import dataclass
 
-import numpy as np
-
-from .features import PacketRecord
+from .flows import FeatureVectorizer, FlowRecord
 
 
 @dataclass
 class Detection:
-    record: PacketRecord
+    record: FlowRecord
     label_id: int
     label: str
     score: float
@@ -18,16 +16,14 @@ class Detector:
     def __init__(self, runtime, manifest):
         self.runtime = runtime
         self.manifest = manifest
+        self.vectorizer = FeatureVectorizer(manifest.feature_names)
 
-    def classify(self, records):
-        if not records:
+    def classify(self, flows):
+        if not flows:
             return []
-        x = np.frombuffer(b''.join(r.bytes30 for r in records), dtype=np.uint8).reshape(-1, 30)
-        probs = self.runtime.predict(x)
-        ids = probs.argmax(axis=1)
-        scores = probs[np.arange(len(ids)), ids]
+        labels, scores = self.runtime.predict(self.vectorizer.matrix(flows))
         classes, normal = self.manifest.classes, self.manifest.normal_class
         return [
-            Detection(rec, int(i), classes[i], float(s), int(i) != normal)
-            for rec, i, s in zip(records, ids, scores)
+            Detection(flow, int(i), classes[i], float(s), int(i) != normal)
+            for flow, i, s in zip(flows, labels, scores)
         ]

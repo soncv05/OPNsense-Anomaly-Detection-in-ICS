@@ -19,8 +19,10 @@ class StatusReporter:
             'model_id': session.get('model_id'),
             'interface': session.get('interface'),
             'started_at': session.get('started_at'),
+            'flow_interval': session.get('flow_interval'),
             'updated_at': time.time(),
             'packets': counters.get('packets', 0),
+            'flows': counters.get('flows', 0),
             'anomalies': counters.get('anomalies', 0),
             'error': error,
         }
@@ -46,7 +48,7 @@ def pid_alive(pid):
 def read_status(path):
     """Status as written by the daemon; an active state whose process is gone is reported as ERROR."""
     default = {'state': 'STOPPED', 'pid': None, 'session_id': None, 'model_id': None, 'interface': None,
-               'started_at': None, 'updated_at': None, 'packets': 0, 'anomalies': 0, 'error': None}
+               'started_at': None, 'flow_interval': None, 'updated_at': None, 'packets': 0, 'flows': 0, 'anomalies': 0, 'error': None}
     try:
         with open(path) as fh:
             data = json.load(fh)

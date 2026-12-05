@@ -27,10 +27,24 @@ class AIDetectionTest extends \PHPUnit\Framework\TestCase
     {
         $mdl = new AIDetection();
         $this->assertEquals('0', (string)$mdl->general->enabled);
-        $this->assertEquals('502', (string)$mdl->general->port);
+        $this->assertEquals('', (string)$mdl->general->capture_filter);
         $this->assertEquals('0', (string)$mdl->general->log_normal);
         $this->assertEquals('200000', (string)$mdl->general->retention);
+        $this->assertEquals('', (string)$mdl->general->flow_interval);
         $this->assertEquals([], $this->invalidFields($mdl));
+    }
+
+    public function testFlowIntervalBounds()
+    {
+        $mdl = new AIDetection();
+        foreach (['', '1', '50', '500', '60000'] as $ok) {
+            $mdl->general->flow_interval = $ok;
+            $this->assertNotContains('general.flow_interval', $this->invalidFields($mdl), $ok);
+        }
+        foreach (['0', '-50', '60001', '0.5', 'abc'] as $bad) {
+            $mdl->general->flow_interval = $bad;
+            $this->assertContains('general.flow_interval', $this->invalidFields($mdl), $bad);
+        }
     }
 
     public function testModelAndInterfaceRequiredWhenEnabled()
@@ -58,13 +72,26 @@ class AIDetectionTest extends \PHPUnit\Framework\TestCase
         $this->assertContains('general.interface', $this->invalidFields($mdl));
     }
 
-    public function testRetentionAndPortBounds()
+    public function testRetentionBounds()
     {
         $mdl = new AIDetection();
         $mdl->general->retention = '10';
-        $mdl->general->port = '70000';
-        $fields = $this->invalidFields($mdl);
-        $this->assertContains('general.retention', $fields);
-        $this->assertContains('general.port', $fields);
+        $this->assertContains('general.retention', $this->invalidFields($mdl));
+        $mdl->general->retention = '1000';
+        $this->assertNotContains('general.retention', $this->invalidFields($mdl));
+    }
+
+    public function testCaptureFilter()
+    {
+        $mdl = new AIDetection();
+        foreach (['', 'not host 192.168.10.1', '(arp or ip) and not port 22', 'ether src 90:8d:6e:c9:9d:d8'] as $ok) {
+            $mdl->general->capture_filter = $ok;
+            $this->assertNotContains('general.capture_filter', $this->invalidFields($mdl), $ok);
+        }
+        foreach (["ip
+port 22", 'ip; reboot', 'host `id`', str_repeat('a', 513)] as $bad) {
+            $mdl->general->capture_filter = $bad;
+            $this->assertContains('general.capture_filter', $this->invalidFields($mdl), $bad);
+        }
     }
 }

@@ -24,13 +24,13 @@ export default class AIDetection extends BaseTableWidget {
         return $('<div/>').text(value === null || value === undefined ? '' : String(value)).html();
     }
 
-    render(status, packets, anomalies, perClass) {
+    render(status, flows, anomalies, perClass) {
         const colors = {RUNNING: 'success', STARTING: 'info', STOPPING: 'warning', ERROR: 'danger'};
         const state = status.state || 'STOPPED';
         const rows = [
             [this.translations.state, `<span class="label label-${colors[state] || 'default'}">${this.esc(state)}</span>`],
             [this.translations.model, this.esc(status.model_id || '-')],
-            [this.translations.packets, this.esc(packets || 0)],
+            [this.translations.flows, this.esc(flows || 0)],
             [this.translations.anomalies, this.esc(anomalies || 0)]
         ];
         (perClass || []).filter(c => c.count > 0 && c.label_id !== 0).forEach(c => {
@@ -43,7 +43,7 @@ export default class AIDetection extends BaseTableWidget {
 
         const recentRows = this.recent.map(r => [
             this.esc(new Date(r.ts * 1000).toLocaleTimeString()),
-            this.esc(`${r.src_ip}:${r.src_port}`),
+            this.esc(`${r.src} → ${r.dst}`),
             `<span class="label label-danger">${this.esc(r.label)}</span>`
         ]);
         if (recentRows.length === 0) {
@@ -55,7 +55,7 @@ export default class AIDetection extends BaseTableWidget {
     async onMarkupRendered() {
         const data = await this.ajaxCall(`/api/aidetection/results/${'stats'}`);
         this.recent = (data.recent || []).slice(0, this.maxRecent);
-        this.render(data.status || {}, data.packets, data.anomalies, data.per_class);
+        this.render(data.status || {}, data.flows, data.anomalies, data.per_class);
 
         super.openEventSource(`/api/aidetection/results/${'stream'}`, (event) => {
             if (!event) {
@@ -67,7 +67,7 @@ export default class AIDetection extends BaseTableWidget {
             if (fresh.length) {
                 this.recent = fresh.concat(this.recent).slice(0, this.maxRecent);
             }
-            this.render(msg.status || {}, msg.packets, msg.anomalies, msg.per_class);
+            this.render(msg.status || {}, msg.flows, msg.anomalies, msg.per_class);
         });
     }
 }

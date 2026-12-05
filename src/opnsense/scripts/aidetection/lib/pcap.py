@@ -114,6 +114,8 @@ class PcapStreamReader:
 
 
 class PacketSource:
+    finite = False    # True: the end of frames() is the normal end of the session (capture files)
+
     def open(self):
         """Block until the capture is live; raise SourceError otherwise."""
         raise NotImplementedError
@@ -130,11 +132,13 @@ class PacketSource:
 
 
 class TcpdumpSource(PacketSource):
+    """Live capture of every frame on `interface` (optionally narrowed by a BPF filter expression)."""
+
     TCPDUMP = '/usr/sbin/tcpdump'
 
-    def __init__(self, interface, port, timeout=1.0, startup_timeout=10.0):
+    def __init__(self, interface, bpf='', timeout=1.0, startup_timeout=10.0):
         self.interface = interface
-        self.bpf = 'tcp port %d' % int(port)
+        self.bpf = (bpf or '').strip()
         self.timeout = timeout
         self.startup_timeout = startup_timeout
         self.proc = None
@@ -155,7 +159,7 @@ class TcpdumpSource(PacketSource):
             raise SourceError('interface %r does not exist' % self.interface)
         try:
             self.proc = subprocess.Popen(
-                [self.TCPDUMP, '-i', self.interface, '-n', '-U', '--immediate-mode', '-w', '-', self.bpf],
+                [self.TCPDUMP, '-i', self.interface, '-n', '-U', '--immediate-mode', '-w', '-'] + ([self.bpf] if self.bpf else []),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
             )
         except OSError as e:
@@ -191,3 +195,42 @@ class TcpdumpSource(PacketSource):
         code = self.wait(2)
         time.sleep(0.1)
         return 'tcpdump exited with code %s: %s' % (code, self.stderr_text() or 'no output')
+
+
+class PcapFileSource(PacketSource):
+    """Offline analysis of a capture file; frames keep their capture timestamps."""
+
+    finite = True
+
+    def __init__(self, path):
+        self.path = path
+        self.fh = None
+        self.reader = None
+        self.closed = False
+
+    def open(self):
+        try:
+            self.fh = open(self.path, 'rb')
+        except OSError as e:
+            raise SourceError('cannot open %s: %s' % (self.path, e))
+        self.reader = PcapStreamReader(self.fh)
+        try:
+            self.reader.read_header()
+        except PcapError as e:
+            self.close()
+            raise SourceError('%s: %s' % (self.path, e))
+
+    def frames(self):
+        for item in self.reader.records():
+            if self.closed:
+                return
+            yield item[0], self.reader.linktype, item[1]
+
+    def close(self):
+        self.closed = True
+        if self.fh is not None:
+            self.fh.close()
+            self.fh = None
+
+    def describe_exit(self):
+        return 'end of %s%s' % (self.path, ' (truncated)' if self.reader is not None and self.reader.truncated else '')

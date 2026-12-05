@@ -35,7 +35,7 @@ if __name__ == '__main__':
             if rows:
                 last_id = rows[-1]['id']
             stats = store.stats(status['session_id']) if status['session_id'] else store.stats()
-            event = {'status': status, 'packets': stats['packets'], 'anomalies': stats['anomalies'],
+            event = {'status': status, 'packets': stats['packets'], 'flows': stats['flows'], 'anomalies': stats['anomalies'],
                      'per_class': stats['per_class'], 'session_id': (stats['session'] or {}).get('id'), 'rows': rows}
             sys.stdout.write('event: message\ndata: %s\n\n' % json.dumps(event))
             sys.stdout.flush()

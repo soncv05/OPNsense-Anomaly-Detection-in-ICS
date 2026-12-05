@@ -17,7 +17,7 @@ from lib.store import ResultStore
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Modbus/TCP anomaly detection daemon')
+    parser = argparse.ArgumentParser(description='ICS network flow anomaly detection daemon')
     parser.add_argument('--config', default=DEFAULT_CONFIG)
     args = parser.parse_args()
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format='%(levelname)s: %(message)s')
@@ -32,7 +32,7 @@ def main():
     session = DetectionSession(
         settings,
         ModelRegistry(settings.model_dir),
-        TcpdumpSource(settings.interface, settings.port),
+        TcpdumpSource(settings.interface, settings.capture_filter),
         ResultStore(settings.db_path),
         StatusReporter(settings.status_path),
     )

@@ -24,8 +24,10 @@ class ModelsController extends ApiControllerBase
                 'version' => $model['version'],
                 'task' => $model['task'],
                 'approach' => $model['approach'],
+                'algorithm' => $model['algorithm'] ?? '',
                 'classes' => count($model['classes'] ?? []),
-                'accuracy' => isset($metrics['test_acc']) ? round(100 * $metrics['test_acc'], 2) : null,
+                'f1' => isset($metrics['test_f1_all']) ? round(100 * $metrics['test_f1_all'], 2) : null,
+                'fpr' => isset($metrics['test_fpr_all']) ? round(100 * $metrics['test_fpr_all'], 3) : null,
                 'status' => $model['status'],
                 'errors' => implode('; ', $model['errors'] ?? []),
             ];

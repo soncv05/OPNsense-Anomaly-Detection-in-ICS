@@ -5,7 +5,7 @@ import time
 import unittest
 
 from tests.helpers import ethernet, ipv4_tcp, modbus, pcap_bytes, pcap_header, pcap_record
-from lib.pcap import PcapError, PcapStreamReader
+from lib.pcap import PcapError, PcapFileSource, PcapStreamReader, SourceError, TcpdumpSource
 
 
 def reader_for(data, timeout=None):
@@ -98,6 +98,30 @@ class TestPcapStreamReader(unittest.TestCase):
         finally:
             os.close(r)
             os.close(w)
+
+
+class TestSources(unittest.TestCase):
+    def test_file_source(self):
+        frames = [ethernet(ipv4_tcp(modbus(trans_id=i))) for i in range(3)]
+        with tempfile.NamedTemporaryFile(suffix='.pcap', delete=False) as fh:
+            fh.write(pcap_bytes(frames))
+        try:
+            src = PcapFileSource(fh.name)
+            self.assertTrue(src.finite)
+            src.open()
+            items = list(src.frames())
+            src.close()
+            self.assertEqual([(lt, f) for _, lt, f in items], [(1, f) for f in frames])
+            self.assertIn('end of', src.describe_exit())
+        finally:
+            os.unlink(fh.name)
+        with self.assertRaises(SourceError):
+            PcapFileSource(os.path.join(tempfile.gettempdir(), 'missing-aidetection.pcap')).open()
+
+    def test_tcpdump_filter_argument(self):
+        self.assertEqual(TcpdumpSource('em0').bpf, '')
+        self.assertEqual(TcpdumpSource('em0', ' not arp ').bpf, 'not arp')
+        self.assertFalse(TcpdumpSource('em0').finite)
 
 
 if __name__ == '__main__':

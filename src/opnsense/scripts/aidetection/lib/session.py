@@ -3,7 +3,7 @@ import time
 from enum import Enum
 
 from .detector import Detector
-from .features import ModbusFeatureExtractor
+from .flows import LINKTYPE_ETHERNET, FlowMeter
 from .models import ModelStatus
 from .runtime import RuntimeFactory
 
@@ -40,6 +40,12 @@ class SessionError(Exception):
 
 
 class DetectionSession:
+    """
+    Capture -> flow meter (icsflow/1) -> batches of closed flows -> ONNX model -> result store.
+    Flows close `interval` seconds after their first packet, when a later packet or an idle tick
+    (the source yields None every second without traffic) passes that time.
+    """
+
     def __init__(self, settings, registry, source, store, status, batch_size=256, batch_timeout=1.0,
                  status_interval=1.0, runtime_factory=RuntimeFactory, clock=time.time):
         self.settings = settings
@@ -52,13 +58,15 @@ class DetectionSession:
         self.status_interval = status_interval
         self.runtime_factory = runtime_factory
         self.clock = clock
-        self.extractor = ModbusFeatureExtractor(settings.port)
+        self.meter = None
         self.state = SessionState.STOPPED
         self.session_id = None
         self.started_at = None
         self.detector = None
         self.packets = 0
+        self.flows = 0
         self.anomalies = 0
+        self._packets_stored = 0
         self.error = None
         self.batch = []
         self.batch_started = None
@@ -95,27 +103,32 @@ class DetectionSession:
                     self.source.close()
                 if item is None:
                     now = self.clock()
+                    closed = self.meter.expire(now) if len(self.meter) else ()
                 else:
                     # capture timestamps share the wall clock and spare a clock read per frame,
                     # which costs ~16 us on hypervisors without a usable TSC
-                    now = item[0]
-                    record = self.extractor.extract(*item)
-                    if record is not None:
-                        if not self.batch:
-                            self.batch_started = now
-                        self.batch.append(record)
+                    now, linktype, frame = item
+                    if linktype != LINKTYPE_ETHERNET:
+                        raise SessionError('link type %d is not supported, flows need Ethernet frames' % linktype)
+                    closed = self.meter.add(now, frame)
+                if closed:
+                    if not self.batch:
+                        self.batch_started = now
+                    self.batch.extend(closed)
                 if self.batch and (len(self.batch) >= self.batch_size or now - self.batch_started >= self.batch_timeout):
                     self.flush_batch()
                 if item is None and now - self._last_report >= self.status_interval:
                     self._report()
-            if self._stop_requested:
+            if self._stop_requested or self.source.finite:
                 if self.state == SessionState.RUNNING:
                     self.transition(SessionState.STOPPING)
+                self.batch.extend(self.meter.flush())
                 self.flush_batch()
                 self.store.end_session(self.session_id, SessionState.STOPPED.value)
                 log.info('%s', self.source.describe_exit())
                 self.transition(SessionState.STOPPED)
             else:
+                self.batch.extend(self.meter.flush())
                 self.flush_batch()
                 self._fail(self.source.describe_exit())
         except Exception as e:
@@ -130,6 +143,8 @@ class DetectionSession:
         info = self.registry.get(s.model_id) if s.model_id else None
         m = info.manifest if info is not None else None
         self.started_at = time.time()
+        self.packets = self.flows = self.anomalies = self._packets_stored = 0
+        self.meter = None
         self.session_id = self.store.begin_session({
             'model_id': s.model_id,
             'model_version': m.version if m else None,
@@ -144,10 +159,18 @@ class DetectionSession:
             raise SessionError('model %r is invalid: %s' % (s.model_id, '; '.join(info.errors)))
         if not s.interface:
             raise SessionError('no interface selected')
-        self.detector = Detector(self.runtime_factory.create(info), m)
-        log.info('model %s %s loaded (%d classes)', m.id, m.version, len(m.classes))
+        runtime = self.runtime_factory.create(info)
+        self.detector = Detector(runtime, m)
+        interval = s.flow_interval or m.flow_interval
+        self.meter = FlowMeter(interval)
+        log.info('model %s %s loaded (%d classes, %d features, %s)', m.id, m.version, len(m.classes),
+                 len(m.feature_names), getattr(runtime, 'name', '') or 'runtime')
+        if abs(interval - m.flow_interval) > 1e-9:
+            log.warning('flow window %.3f s differs from the %.3f s the model was trained with, '
+                        'flow features and detection accuracy will differ', interval, m.flow_interval)
         self.source.open()
-        log.info('capturing on %s, port %d', s.interface, s.port)
+        log.info('capturing on %s%s, flow window %.3f s', s.interface,
+                 ' (filter: %s)' % s.capture_filter if s.capture_filter else '', interval)
         if self._stop_requested:
             self.source.close()
 
@@ -169,9 +192,11 @@ class DetectionSession:
             return
         batch, self.batch = self.batch, []
         detections = self.detector.classify(batch)
-        self.store.add(self.session_id, detections, self.settings.log_normal)
+        self.packets = self.meter.packets
+        self.store.add(self.session_id, detections, self.settings.log_normal, self.packets - self._packets_stored)
+        self._packets_stored = self.packets
         self.store.prune(self.settings.retention)
-        self.packets += len(detections)
+        self.flows += len(detections)
         self.anomalies += sum(1 for d in detections if d.is_anomaly)
         self._report()
 
@@ -181,8 +206,10 @@ class DetectionSession:
             self.status.write(
                 self.state.value,
                 {'session_id': self.session_id, 'model_id': self.settings.model_id,
-                 'interface': self.settings.interface, 'started_at': self.started_at},
-                {'packets': self.packets, 'anomalies': self.anomalies},
+                 'interface': self.settings.interface, 'started_at': self.started_at,
+                 'flow_interval': self.meter.interval if self.meter is not None else None},
+                {'packets': self.meter.packets if self.meter is not None else self.packets,
+                 'flows': self.flows, 'anomalies': self.anomalies},
                 self.error,
             )
         except OSError:

@@ -3,38 +3,46 @@
         <id>aidetection.general.enabled</id>
         <label>Enabled</label>
         <type>checkbox</type>
-        <help>Start classifying Modbus/TCP packets with the selected model.</help>
+        <help>Group the captured traffic into flows (ICSFlowGenerator features) and classify every flow with the selected model.</help>
     </field>
     <field>
         <id>aidetection.general.model</id>
         <label>Model</label>
         <type>dropdown</type>
-        <help>Only VALID models from /var/db/aidetection/models can be selected.</help>
+        <help>Only VALID models from /var/db/aidetection/models can be selected (ONNX file + JSON manifest, exported by ics-ai/src/export_onnx.py).</help>
     </field>
     <field>
         <id>aidetection.general.interface</id>
         <label>Interface</label>
         <type>dropdown</type>
-        <help>Interface on which Modbus/TCP traffic is captured live.</help>
+        <help>Interface facing the ICS network (or receiving a SPAN / mirror port). Every frame is captured, not only IPv4: ARP, LLDP and PRP flows are classified too.</help>
     </field>
     <field>
-        <id>aidetection.general.port</id>
-        <label>Modbus/TCP port</label>
+        <id>aidetection.general.flow_interval</id>
+        <label>Flow window (ms)</label>
         <type>text</type>
-        <help>TCP port used by the Modbus/TCP devices (502 by default).</help>
+        <hint>model default</hint>
+        <help>A flow is closed this many milliseconds after its first packet. Leave empty to use the window the selected model was trained with (shown in the model details, 50 ms for the ICS-NAD models). Another value changes the flow features, so the model may detect less accurately.</help>
+    </field>
+    <field>
+        <id>aidetection.general.capture_filter</id>
+        <label>Capture filter</label>
+        <type>text</type>
+        <help>Optional tcpdump (BPF) expression to restrict the capture, e.g. "not host 192.168.1.10". Leave empty to analyse all traffic, which is what the models were trained on.</help>
+        <advanced>true</advanced>
     </field>
     <field>
         <id>aidetection.general.log_normal</id>
-        <label>Store normal packets</label>
+        <label>Store normal flows</label>
         <type>checkbox</type>
-        <help>Also store packets classified as normal. Counters always include every packet.</help>
+        <help>Also store flows classified as normal. Counters always include every flow.</help>
         <advanced>true</advanced>
     </field>
     <field>
         <id>aidetection.general.retention</id>
         <label>Retention (rows)</label>
         <type>text</type>
-        <help>Maximum number of stored packet results, older rows are removed first.</help>
+        <help>Maximum number of stored flow results, older rows are removed first.</help>
         <advanced>true</advanced>
     </field>
 </form>
